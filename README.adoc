@@ -28,6 +28,7 @@ or to use double on shader,
 cmake --preset ninja-double
 cmake --build build
 ----
+note: it worked on book1, but from book2 double build fails on my gpu. Probably from register/memory pressure.
 
 executable under build/app1
 
