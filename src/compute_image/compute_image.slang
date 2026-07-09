@@ -74,13 +74,35 @@ ray get_ray(inout uint rngState, uint i, uint j) {
   return ray(ray_origin, ray_direction, ray_time);
 }
 
+vec3 sample_square_stratified(inout uint rngState, uint s_i, uint s_j, precision_type recip_sqrt_spp) {
+  precision_type px = ((s_i + random(rngState)) * recip_sqrt_spp) - 0.5;
+  precision_type py = ((s_j + random(rngState)) * recip_sqrt_spp) - 0.5;
+  return vec3(px, py, 0);
+}
+
+ray get_ray(inout uint rngState, uint i, uint j, uint s_i, uint s_j, precision_type recip_sqrt_spp) {
+  vec3 offset = sample_square_stratified(rngState, s_i, s_j, recip_sqrt_spp);
+  point3 pixel_sample = ubo.pixel00_loc.rgb
+                      + ((i + offset.x) * ubo.pixel_delta_u.rgb)
+                      + ((j + offset.y) * ubo.pixel_delta_v.rgb);
+
+  point3 ray_origin = (ubo.defocus_angle <= 0.) ? ubo.camera_center.rgb : defocus_disk_sample(rngState);
+  vec3 ray_direction = pixel_sample - ray_origin;
+  precision_type ray_time = random(rngState);
+
+  return ray(ray_origin, ray_direction, ray_time);
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void compMain(uint3 threadId: SV_DispatchThreadID) {
   uint width = ubo.renderExtent.x;
   uint height = ubo.renderExtent.y;
   uint max_depth = ubo.max_depth;
-  precision_type samples_per_pixel = ubo.samples_per_pixel;
+  uint sqrt_spp = max(uint(sqrt(float(ubo.samples_per_pixel))), 1u);
+  uint sample_count = sqrt_spp * sqrt_spp;
+  precision_type recip_sqrt_spp = 1.0 / precision_type(sqrt_spp);
+  precision_type samples_per_pixel = precision_type(sample_count);
   if (threadId.x >= width || threadId.y >= height) {
     return;
   }
@@ -97,9 +119,11 @@ void compMain(uint3 threadId: SV_DispatchThreadID) {
   color pixel_color = { 0. };
   uint i = threadId.y * width + threadId.x;
   uint rngState = i + ubo.rndSeed;
-  for (int sample = 0; sample < samples_per_pixel; ++sample) {
-    ray r = get_ray(rngState, threadId.x, threadId.y);
-    pixel_color += ray_color(rngState, r, max_depth);
+  for (uint s_j = 0; s_j < sqrt_spp; s_j++) {
+    for (uint s_i = 0; s_i < sqrt_spp; s_i++) {
+      ray r = get_ray(rngState, threadId.x, threadId.y, s_i, s_j, recip_sqrt_spp);
+      pixel_color += ray_color(rngState, r, max_depth);
+    }
   }
   acc_pixels[i*3] += pixel_color.r;
   acc_pixels[i*3+1] += pixel_color.g;
