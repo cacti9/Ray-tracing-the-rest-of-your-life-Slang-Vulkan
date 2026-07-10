@@ -15,6 +15,7 @@ struct UniformBuffer {
   float defocus_angle;
   uint iter_count;
   uint rndSeed;
+  uint light_count;
 };
 [[vk::binding(0, 0)]] ConstantBuffer<UniformBuffer> ubo;
 
@@ -26,6 +27,7 @@ struct UniformBuffer {
 [[vk::binding(6, 0)]] SamplerState image_sampler;
 [[vk::binding(7, 0)]] StructuredBuffer<Perlin> the_perlins;
 [[vk::binding(8, 0)]] RWStructuredBuffer<float> acc_pixels;
+[[vk::binding(9, 0)]] StructuredBuffer<uint> light_indices;
 
 color ray_color(inout uint rngState, ray r, uint maxDepth) {
   TextureContext texture_context = { the_textures, image_textures, image_sampler, the_perlins };
@@ -33,17 +35,35 @@ color ray_color(inout uint rngState, ray r, uint maxDepth) {
   color accumulated = color(0.0);
 
   hit_record rec;
-  ray scattered;
-  color attenuation;
+  ScatterRecord srec;
   for (uint depth = 0; depth < maxDepth; depth++) {
 
     if (hit(the_world, ubo.hittable_count, rngState, r, interval( 0.001, INF ), rec)) {
       Material material = the_world_mat[rec.material_index];
-      color from_emission = path_weight * material.emitted(texture_context, rec.u, rec.v, rec.p);
+      color from_emission = path_weight * material.emitted(texture_context, r, rec, rec.u, rec.v, rec.p);
       accumulated += from_emission;
 
-      if (material.scatter(texture_context, rngState, r, rec, attenuation, scattered)) { // 1. hit an object with reflective material
-        path_weight *= attenuation;
+      if (material.scatter(texture_context, rngState, r, rec, srec)) { // 1. hit an object with reflective material
+        if (srec.skip_pdf) {
+          path_weight *= srec.attenuation;
+          r = srec.skip_pdf_ray;
+          continue;
+        }
+
+        PdfRecord light_pdf = PdfRecord::hittable_list(rec.p);
+        vec3 direction;
+        precision_type generated_pdf_value;
+        if (ubo.light_count == 0) {
+          direction = pdf_generate(srec.pdf, the_world, light_indices, ubo.light_count, rngState);
+          generated_pdf_value = pdf_value(srec.pdf, the_world, light_indices, ubo.light_count, direction);
+        } else {
+          direction = mixture_pdf_generate(light_pdf, srec.pdf, the_world, light_indices, ubo.light_count, rngState);
+          generated_pdf_value = mixture_pdf_value(light_pdf, srec.pdf, the_world, light_indices, ubo.light_count, direction);
+        }
+
+        ray scattered = ray(rec.p, direction, r.tm);
+        precision_type scattering_pdf = material.scattering_pdf(r, rec, scattered);
+        path_weight *= srec.attenuation * scattering_pdf / generated_pdf_value;
         r = scattered;
       } else { // 2. hit an object, but does not reflect. mostly light emitting material
         return accumulated;

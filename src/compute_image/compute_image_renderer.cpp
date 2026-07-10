@@ -5,6 +5,7 @@
 #include <stb_image.h>
 
 #include <array>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -61,6 +62,7 @@ void ComputeImageRenderer::createDescriptorSetLayout(vk::raii::Device const& dev
     vk::DescriptorSetLayoutBinding{6, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eCompute, nullptr},
     vk::DescriptorSetLayoutBinding{7, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute, nullptr},
     vk::DescriptorSetLayoutBinding{8, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute, nullptr},
+    vk::DescriptorSetLayoutBinding{9, vk::DescriptorType::eStorageBuffer, 1, vk::ShaderStageFlagBits::eCompute, nullptr},
   };
 
   vk::DescriptorSetLayoutCreateInfo layoutInfo{
@@ -88,6 +90,9 @@ void ComputeImageRenderer::createBuffers(GpuResources& gpuResources, vk::Extent2
   for (auto& hittableBuffer : hittableBuffers) {
     gpuResources.destroyBuffer(hittableBuffer);
   }
+  for (auto& lightIndexBuffer : lightIndexBuffers) {
+    gpuResources.destroyBuffer(lightIndexBuffer);
+  }
   for (auto& materialBuffer : materialBuffers) {
     gpuResources.destroyBuffer(materialBuffer);
   }
@@ -111,6 +116,7 @@ void ComputeImageRenderer::createBuffers(GpuResources& gpuResources, vk::Extent2
 
   pixelBuffers.clear();
   hittableBuffers.clear();
+  lightIndexBuffers.clear();
   materialBuffers.clear();
   textureBuffers.clear();
   perlinBuffers.clear();
@@ -120,6 +126,7 @@ void ComputeImageRenderer::createBuffers(GpuResources& gpuResources, vk::Extent2
   const size_t pixelCount = static_cast<size_t>(renderExtent.width) * static_cast<size_t>(renderExtent.height);
   pixelBufferSize = sizeof(uint32_t) * pixelCount;
   accBufferSize = sizeof(float) * pixelCount * 3;
+  lightIndexBufferSize = sizeof(uint32_t) * std::max<size_t>(lightIndicesData.size(), 1);
   for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
     vk::Buffer accBuffer;
     gpuResources.createDeviceLocalBuffer(
@@ -143,6 +150,16 @@ void ComputeImageRenderer::createBuffers(GpuResources& gpuResources, vk::Extent2
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
     );
     hittableBuffers.push_back(hittableBuffer);
+
+    uint32_t dummyLightIndex = 0;
+    vk::Buffer lightIndexBuffer;
+    gpuResources.createDeviceLocalBuffer(
+      lightIndexBuffer,
+      lightIndexBufferSize,
+      lightIndicesData.empty() ? &dummyLightIndex : lightIndicesData.data(),
+      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
+    );
+    lightIndexBuffers.push_back(lightIndexBuffer);
 
     vk::Buffer materialBuffer;
     gpuResources.createDeviceLocalBuffer(
@@ -210,6 +227,7 @@ void ComputeImageRenderer::createDescriptorSets(
     vk::DescriptorBufferInfo bufferInfo{uniformBuffers[i], 0, sizeof(UniformBufferObject)};
     vk::DescriptorBufferInfo pixelBufferInfo{pixelBuffers[i], 0, pixelBufferSize};
     vk::DescriptorBufferInfo hittableBufferInfo{hittableBuffers[i], 0, hittableBufferSize};
+    vk::DescriptorBufferInfo lightIndexBufferInfo{lightIndexBuffers[i], 0, lightIndexBufferSize};
     vk::DescriptorBufferInfo materialBufferInfo{materialBuffers[i], 0, materialBufferSize};
     vk::DescriptorBufferInfo textureBufferInfo{textureBuffers[i], 0, textureBufferSize};
     vk::DescriptorBufferInfo perlinBufferInfo{perlinBuffers[i], 0, perlinBufferSize};
@@ -294,6 +312,14 @@ void ComputeImageRenderer::createDescriptorSets(
         .descriptorCount = 1,
         .descriptorType = vk::DescriptorType::eStorageBuffer,
         .pBufferInfo = &accBufferInfo,
+      },
+      vk::WriteDescriptorSet{
+        .dstSet = *descriptorSets[i],
+        .dstBinding = 9,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = vk::DescriptorType::eStorageBuffer,
+        .pBufferInfo = &lightIndexBufferInfo,
       },
     };
     device.updateDescriptorSets(descriptorWrites, {});

@@ -52,6 +52,53 @@ public vec3 random_on_hemisphere(inout uint rngState, const vec3 normal) {
     return -on_unit_sphere;
 }
 
+public vec3 random_cosine_direction(inout uint rngState) {
+  precision_type r1 = random(rngState);
+  precision_type r2 = random(rngState);
+
+  precision_type phi = 2.0 * PI * r1;
+  precision_type x = cos(phi) * sqrt(r2);
+  precision_type y = sin(phi) * sqrt(r2);
+  precision_type z = sqrt(1.0 - r2);
+
+  return vec3(x, y, z);
+}
+
+public vec3 random_to_sphere(inout uint rngState, precision_type radius, precision_type distance_squared) {
+  precision_type r1 = random(rngState);
+  precision_type r2 = random(rngState);
+  precision_type z = 1.0 + r2 * (sqrt(1.0 - radius * radius / distance_squared) - 1.0);
+
+  precision_type phi = 2.0 * PI * r1;
+  precision_type x = cos(phi) * sqrt(1.0 - z * z);
+  precision_type y = sin(phi) * sqrt(1.0 - z * z);
+
+  return vec3(x, y, z);
+}
+
+public struct Onb {
+  public vec3 axis0;
+  public vec3 axis1;
+  public vec3 axis2;
+
+  public static Onb from_w(vec3 n) {
+    Onb basis;
+    basis.axis2 = normalize(n);
+    vec3 a = abs(basis.axis2.x) > 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+    basis.axis1 = normalize(cross(basis.axis2, a));
+    basis.axis0 = cross(basis.axis2, basis.axis1);
+    return basis;
+  }
+
+  public vec3 w() {
+    return axis2;
+  }
+
+  public vec3 transform(vec3 v) {
+    return (v.x * axis0) + (v.y * axis1) + (v.z * axis2);
+  }
+}
+
 public bool near_zero(precision_type3 v) {
     const precision_type s = 1e-8;
     return all(abs(v) < s);

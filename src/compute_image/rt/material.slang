@@ -1,13 +1,19 @@
 implementing rt;
 
+public struct ScatterRecord {
+  public color attenuation;
+  public PdfRecord pdf;
+  public bool skip_pdf;
+  public ray skip_pdf_ray;
+}
+
 internal interface material {
   bool scatter(
     TextureContext texture_context,
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   );
 }
 
@@ -24,11 +30,11 @@ public struct Material : material {
   public MaterialType type; // 32bit
   public uint[MATERIAL_DATA_SIZE] data;
 
-  public color emitted(TextureContext texture_context, precision_type u, precision_type v, point3 p) {
+  public color emitted(TextureContext texture_context, const ray r_in, const hit_record rec, precision_type u, precision_type v, point3 p) {
     switch (type) {
     case MaterialType::DiffuseLight:
       DiffuseLight light = reinterpret<DiffuseLight>(data);
-      return light.emitted(texture_context, u, v, p);
+      return light.emitted(texture_context, r_in, rec, u, v, p);
     default:
       return color(0.0);
     }
@@ -39,28 +45,46 @@ public struct Material : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
     switch (type) {
     case MaterialType::Lambertian:
       Lambertian l= reinterpret<Lambertian>(data);
-      return l.scatter(texture_context, rngState, r_in, rec, attenuation, scattered);
+      return l.scatter(texture_context, rngState, r_in, rec, srec);
     case MaterialType::Metal:
       Metal m = reinterpret<Metal>(data);
-      return m.scatter(texture_context, rngState, r_in, rec, attenuation, scattered);
+      return m.scatter(texture_context, rngState, r_in, rec, srec);
     case MaterialType::Dielectric:
       Dielectric d = reinterpret<Dielectric>(data);
-      return d.scatter(texture_context, rngState, r_in, rec, attenuation, scattered);
+      return d.scatter(texture_context, rngState, r_in, rec, srec);
     case MaterialType::DiffuseLight:
-      attenuation = color(0.0);
+      srec.attenuation = color(0.0);
+      srec.pdf = PdfRecord::sphere();
+      srec.skip_pdf = false;
+      srec.skip_pdf_ray = ray(rec.p, rec.normal, r_in.tm);
       return false;
     case MaterialType::Isotropic:
       Isotropic i = reinterpret<Isotropic>(data);
-      return i.scatter(texture_context, rngState, r_in, rec, attenuation, scattered);
+      return i.scatter(texture_context, rngState, r_in, rec, srec);
     default:
-      attenuation = {0.}; // idk
+      srec.attenuation = color(0.0);
+      srec.pdf = PdfRecord::sphere();
+      srec.skip_pdf = false;
+      srec.skip_pdf_ray = ray(rec.p, rec.normal, r_in.tm);
       return false; // idk
+    }
+  }
+
+  public precision_type scattering_pdf(const ray r_in, const hit_record rec, const ray scattered) {
+    switch (type) {
+    case MaterialType::Lambertian:
+      Lambertian l = reinterpret<Lambertian>(data);
+      return l.scattering_pdf(r_in, rec, scattered);
+    case MaterialType::Isotropic:
+      Isotropic i = reinterpret<Isotropic>(data);
+      return i.scattering_pdf(r_in, rec, scattered);
+    default:
+      return 0.0;
     }
   }
 }
@@ -73,18 +97,18 @@ public struct Lambertian : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
-    vec3 scatter_direction;
-    scatter_direction = rec.normal + random_unit_vector(rngState);
-
-    if (near_zero(scatter_direction))
-      scatter_direction = rec.normal;
-
-    scattered = ray(rec.p, scatter_direction, r_in.tm);
-    attenuation = texture_value(texture_context, texture_index, rec.u, rec.v, rec.p);
+    srec.attenuation = texture_value(texture_context, texture_index, rec.u, rec.v, rec.p);
+    srec.pdf = PdfRecord::cosine(rec.normal);
+    srec.skip_pdf = false;
+    srec.skip_pdf_ray = ray(rec.p, rec.normal, r_in.tm);
     return true;
+  }
+
+  precision_type scattering_pdf(const ray r_in, const hit_record rec, const ray scattered) {
+    precision_type cos_theta = dot(rec.normal, normalize(scattered.dir));
+    return cos_theta < 0.0 ? 0.0 : cos_theta / PI;
   }
 }
 
@@ -97,14 +121,15 @@ public struct Metal : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
     vec3 reflected = reflect(r_in.dir, rec.normal);
     reflected = normalize(reflected) + (fuzz * random_unit_vector(rngState));
-    scattered = ray(rec.p, reflected, r_in.tm);
-    attenuation = albedo;
-    return (dot(scattered.dir, rec.normal) > 0);
+    srec.attenuation = albedo;
+    srec.pdf = PdfRecord::sphere();
+    srec.skip_pdf = true;
+    srec.skip_pdf_ray = ray(rec.p, reflected, r_in.tm);
+    return (dot(srec.skip_pdf_ray.dir, rec.normal) > 0);
   }
 }
 
@@ -116,10 +141,11 @@ public struct Dielectric : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
-    attenuation = color(1.0, 1.0, 1.0);
+    srec.attenuation = color(1.0, 1.0, 1.0);
+    srec.pdf = PdfRecord::sphere();
+    srec.skip_pdf = true;
     precision_type ri = rec.front_face ? (1.0/refraction_index) : refraction_index;
 
     vec3 unit_direction = normalize(r_in.dir);
@@ -134,7 +160,7 @@ public struct Dielectric : material {
     else
       direction = refract(unit_direction, rec.normal, ri);
 
-    scattered = ray(rec.p, direction, r_in.tm);
+    srec.skip_pdf_ray = ray(rec.p, direction, r_in.tm);
     return true;
   }
 
@@ -151,7 +177,9 @@ public struct Dielectric : material {
 public struct DiffuseLight : material {
   public uint texture_index;
 
-  color emitted(TextureContext texture_context, precision_type u, precision_type v, point3 p) {
+  color emitted(TextureContext texture_context, const ray r_in, const hit_record rec, precision_type u, precision_type v, point3 p) {
+    if (!rec.front_face)
+      return color(0.0);
     return texture_value(texture_context, texture_index, u, v, p);
   }
 
@@ -160,10 +188,12 @@ public struct DiffuseLight : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
-    attenuation = color(0.0);
+    srec.attenuation = color(0.0);
+    srec.pdf = PdfRecord::sphere();
+    srec.skip_pdf = false;
+    srec.skip_pdf_ray = ray(rec.p, rec.normal, r_in.tm);
     return false;
   }
 }
@@ -176,11 +206,16 @@ public struct Isotropic : material {
     inout uint rngState,
     const ray r_in,
     const hit_record rec,
-    out color attenuation,
-    inout ray scattered
+    out ScatterRecord srec
   ) {
-    scattered = ray(rec.p, random_unit_vector(rngState), r_in.tm);
-    attenuation = texture_value(texture_context, texture_index, rec.u, rec.v, rec.p);
+    srec.attenuation = texture_value(texture_context, texture_index, rec.u, rec.v, rec.p);
+    srec.pdf = PdfRecord::sphere();
+    srec.skip_pdf = false;
+    srec.skip_pdf_ray = ray(rec.p, random_unit_vector(rngState), r_in.tm);
     return true;
+  }
+
+  precision_type scattering_pdf(const ray r_in, const hit_record rec, const ray scattered) {
+    return 1.0 / (4.0 * PI);
   }
 }

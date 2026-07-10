@@ -65,13 +65,15 @@ struct RtCpuBuilder {
   std::vector<std::string>& imageTexturePaths;
   std::vector<Perlin>& perlins;
   std::vector<uint32_t>& rootHittables;
+  std::vector<uint32_t>& lightIndices;
 
   RtCpuBuilder(
     std::vector<Hittable>& hittables_, std::vector<Material>& materials_, std::vector<Texture>& textures_,
-    std::vector<std::string>& imageTexturePaths_, std::vector<Perlin>& perlins_, std::vector<uint32_t>& rootHittables_
+    std::vector<std::string>& imageTexturePaths_, std::vector<Perlin>& perlins_, std::vector<uint32_t>& rootHittables_,
+    std::vector<uint32_t>& lightIndices_
   )
       : hittables(hittables_), materials(materials_), textures(textures_), imageTexturePaths(imageTexturePaths_), perlins(perlins_),
-        rootHittables(rootHittables_) {}
+        rootHittables(rootHittables_), lightIndices(lightIndices_) {}
 
   uint32_t addLambertian(glm::vec<3, precision_type> albedo) { return addLambertian(addSolidColor(albedo)); }
 
@@ -202,6 +204,8 @@ struct RtCpuBuilder {
   }
 
   uint32_t hittableCount() const { return static_cast<uint32_t>(hittables.size()); }
+
+  void addLightTarget(uint32_t hittableIndex) { lightIndices.push_back(hittableIndex); }
 
   uint32_t addBvhFromRange(uint32_t first, uint32_t count, bool root = true);
 

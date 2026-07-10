@@ -1,17 +1,10 @@
-This project is a Slang shader implementation of  _Ray Tracing The Next Week_. 
+This project is a Slang shader implementation of  _Ray Tracing The Rest of Your Life_. 
 
-https://github.com/RayTracing/raytracing.github.io
+Unlike the implementation of Book 1 and Book 2, this is vibe coded. No design choices. Though overall structure is not changed much.
 
 == The output
-image::rendered_pictures/float_depth100_sample100000_9.bmp[Rendered image, width=600]
-float, depth100, sample100000. qhd.
 
-The below are all float, depth100, sample500. qhd.
-
-image::rendered_pictures/float_depth100_sample500_1.bmp[Rendered image, width=600]
-image::rendered_pictures/float_depth100_sample500_6.bmp[Rendered image, width=600]
-image::rendered_pictures/float_depth100_sample500_7.bmp[Rendered image, width=600]
-image::rendered_pictures/float_depth100_sample500_8.bmp[Rendered image, width=600]
+image::rendered_pictures/float_depth100_sample1000_royl.bmp[Rendered image, width=600]
 
 == Build
 

@@ -170,6 +170,7 @@ void VulkanRenderer::updateUniformBuffer(uint32_t currentImage) {
   ubo.camera_center = {camera_center, 0.};
   ubo.background = {camera.background, 0.};
   ubo.hittable_count = computeImageRenderer.hittablesData.size();
+  ubo.light_count = computeImageRenderer.lightIndicesData.size();
 
   ubo.iter_count = iterCount;
   std::mt19937 gen(std::random_device{}());

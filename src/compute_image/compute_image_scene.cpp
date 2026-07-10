@@ -172,12 +172,15 @@ void cornell_box(RtCpuBuilder& builder, CameraSettings& camera) {
 
   builder.addQuad({555, 0, 0}, {0, 555, 0}, {0, 0, 555}, green);
   builder.addQuad({0, 0, 0}, {0, 555, 0}, {0, 0, 555}, red);
-  builder.addQuad({343, 554, 332}, {-130, 0, 0}, {0, 0, -105}, light);
+  const uint32_t lightQuad = builder.addQuad({343, 554, 332}, {-130, 0, 0}, {0, 0, -105}, light);
+  builder.addLightTarget(lightQuad);
   builder.addQuad({0, 0, 0}, {555, 0, 0}, {0, 0, 555}, white);
   builder.addQuad({555, 555, 555}, {-555, 0, 0}, {0, 0, -555}, white);
   builder.addQuad({0, 0, 555}, {555, 0, 0}, {0, 555, 0}, white);
   builder.addBox({0, 0, 0}, {165, 330, 165}, 15, {265, 0, 295}, white);
-  builder.addBox({0, 0, 0}, {165, 165, 165}, -18, {130, 0, 65}, white);
+  const uint32_t glass = builder.addDielectric(1.5);
+  const uint32_t glassSphere = builder.addStaticSphere({190, 90, 190}, 90, glass);
+  builder.addLightTarget(glassSphere);
 }
 
 void cornell_smoke(RtCpuBuilder& builder, CameraSettings& camera) {
@@ -280,11 +283,12 @@ void ComputeImageRenderer::populateWorld() {
   texturesData.clear();
   perlinsData.clear();
   imageTexturePaths.clear();
+  lightIndicesData.clear();
   std::vector<uint32_t> rootHittables;
 
-  RtCpuBuilder builder(hittablesData, materialsData, texturesData, imageTexturePaths, perlinsData, rootHittables);
+  RtCpuBuilder builder(hittablesData, materialsData, texturesData, imageTexturePaths, perlinsData, rootHittables, lightIndicesData);
 
-  switch (9) {
+  switch (7) {
   case 1:
     bouncing_spheres(builder, cameraSettings);
     break;

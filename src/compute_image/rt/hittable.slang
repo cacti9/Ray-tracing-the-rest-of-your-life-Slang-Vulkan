@@ -84,6 +84,25 @@ public struct Sphere {
 
     return true;
   }
+
+  precision_type pdf_value(const point3 origin, const vec3 direction) {
+    hit_record rec;
+    if (!hit(ray(origin, direction, 0.0), interval(0.001, INF), rec))
+      return 0.0;
+
+    precision_type dist_squared = dot(center.at(0.0) - origin, center.at(0.0) - origin);
+    precision_type cos_theta_max = sqrt(1.0 - radius * radius / dist_squared);
+    precision_type solid_angle = 2.0 * PI * (1.0 - cos_theta_max);
+
+    return 1.0 / solid_angle;
+  }
+
+  vec3 random(const point3 origin, inout uint rngState) {
+    vec3 direction = center.at(0.0) - origin;
+    precision_type distance_squared = dot(direction, direction);
+    Onb uvw = Onb::from_w(direction);
+    return uvw.transform(random_to_sphere(rngState, radius, distance_squared));
+  }
 };
 
 public struct Quad {
@@ -130,6 +149,26 @@ public struct Quad {
     rec.u = a;
     rec.v = b;
     return true;
+  }
+
+  precision_type area() {
+    return length(cross(u, v));
+  }
+
+  precision_type pdf_value(const point3 origin, const vec3 direction) {
+    hit_record rec;
+    if (!hit(ray(origin, direction, 0.0), interval(0.001, INF), rec))
+      return 0.0;
+
+    precision_type distance_squared = rec.t * rec.t * dot(direction, direction);
+    precision_type cosine = abs(dot(direction, rec.normal) / length(direction));
+
+    return distance_squared / (cosine * area());
+  }
+
+  vec3 random(const point3 origin, inout uint rngState) {
+    point3 p = Q + (random(rngState) * u) + (random(rngState) * v);
+    return p - origin;
   }
 }
 
@@ -214,6 +253,94 @@ internal struct TraversalEntry {
   internal ray local_ray;
   internal Transform local_to_world;
 };
+
+public precision_type hittable_pdf_value(
+  StructuredBuffer<Hittable> world,
+  uint hittable_index,
+  point3 origin,
+  vec3 direction) {
+  switch (world[hittable_index].type) {
+  case HittableType::Sphere:
+    {
+      Sphere sphere = reinterpret<Sphere>(world[hittable_index].data);
+      return sphere.pdf_value(origin, direction);
+    }
+  case HittableType::Quad:
+    {
+      Quad quad = reinterpret<Quad>(world[hittable_index].data);
+      return quad.pdf_value(origin, direction);
+    }
+  case HittableType::HittableList:
+    {
+      HittableList list = reinterpret<HittableList>(world[hittable_index].data);
+      precision_type weight = 1.0 / precision_type(list.count);
+      precision_type sum = 0.0;
+      for (uint child_offset = 0; child_offset < list.count; child_offset++) {
+        uint child_index = list.first + child_offset;
+        switch (world[child_index].type) {
+        case HittableType::Sphere:
+          {
+            Sphere sphere = reinterpret<Sphere>(world[child_index].data);
+            sum += weight * sphere.pdf_value(origin, direction);
+          }
+          break;
+        case HittableType::Quad:
+          {
+            Quad quad = reinterpret<Quad>(world[child_index].data);
+            sum += weight * quad.pdf_value(origin, direction);
+          }
+          break;
+        default:
+          break;
+        }
+      }
+      return sum;
+    }
+  default:
+    return 0.0;
+  }
+}
+
+public vec3 hittable_random(
+  StructuredBuffer<Hittable> world,
+  uint hittable_index,
+  point3 origin,
+  inout uint rngState) {
+  switch (world[hittable_index].type) {
+  case HittableType::Sphere:
+    {
+      Sphere sphere = reinterpret<Sphere>(world[hittable_index].data);
+      return sphere.random(origin, rngState);
+    }
+  case HittableType::Quad:
+    {
+      Quad quad = reinterpret<Quad>(world[hittable_index].data);
+      return quad.random(origin, rngState);
+    }
+  case HittableType::HittableList:
+    {
+      HittableList list = reinterpret<HittableList>(world[hittable_index].data);
+      uint child_offset = min(uint(random(rngState) * precision_type(list.count)), list.count - 1);
+      uint child_index = list.first + child_offset;
+      switch (world[child_index].type) {
+      case HittableType::Sphere:
+        {
+          Sphere sphere = reinterpret<Sphere>(world[child_index].data);
+          return sphere.random(origin, rngState);
+        }
+      case HittableType::Quad:
+        {
+          Quad quad = reinterpret<Quad>(world[child_index].data);
+          return quad.random(origin, rngState);
+        }
+      default:
+        return vec3(1, 0, 0);
+      }
+    }
+  default:
+    return vec3(1, 0, 0);
+  }
+}
 
 public bool hit(
   StructuredBuffer<Hittable> world,

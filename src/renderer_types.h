@@ -55,6 +55,7 @@ struct UniformBufferObject {
   float defocus_angle;
   uint32_t iter_count;
   uint32_t rnd_seed;
+  uint32_t light_count;
 };
 
 struct ShaderLoader {

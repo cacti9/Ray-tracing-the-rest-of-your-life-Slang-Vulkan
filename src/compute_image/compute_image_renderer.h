@@ -19,6 +19,9 @@ struct ComputeImageRenderer {
   std::vector<vk::Buffer> hittableBuffers;
   std::vector<Hittable> hittablesData;
   vk::DeviceSize hittableBufferSize = 0;
+  std::vector<vk::Buffer> lightIndexBuffers;
+  std::vector<uint32_t> lightIndicesData;
+  vk::DeviceSize lightIndexBufferSize = 0;
   std::vector<vk::Buffer> materialBuffers;
   std::vector<Material> materialsData;
   vk::DeviceSize materialBufferSize = 0;
